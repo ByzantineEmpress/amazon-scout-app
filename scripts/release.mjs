@@ -172,7 +172,10 @@ function openEditor(file) {
       : ['nano', 'vi'];
 
   for (const editor of editors) {
-    const res = spawnSync(`${editor} "${file}"`, { cwd: root, shell: true, stdio: 'inherit' });
+    const parts = editor.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) continue;
+    const [cmd, ...args] = parts;
+    const res = spawnSync(cmd, [...args, file], { cwd: root, stdio: 'inherit' });
     if (res.status === 0) return true;
     console.log(`  (could not launch "${editor}")`);
   }
@@ -209,7 +212,10 @@ function ensureNotesWritten() {
 
 function runTests() {
   console.log('\n  running tests...');
-  const res = spawnSync('npm test', { cwd: root, shell: true, stdio: 'inherit' });
+  const res =
+    process.platform === 'win32'
+      ? spawnSync('cmd.exe', ['/d', '/c', 'npm', 'test'], { cwd: root, stdio: 'inherit' })
+      : spawnSync('npm', ['test'], { cwd: root, stdio: 'inherit' });
   if (res.status !== 0) die('Tests failed. Fix them before releasing.');
 }
 

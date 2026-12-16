@@ -8,13 +8,28 @@
  * Prevents false positives where short keywords (<= 4 chars like 'ds', 'ace', 'tor', 'daw')
  * match inside unrelated words (e.g. 'windswept', 'doctor', 'place', 'dawn').
  */
+function isAlphaNum(ch) {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
+}
+
 function matchKeyword(text, keyword) {
+  const lowerText = text.toLowerCase();
   const cleanKw = keyword.toLowerCase();
   if (/^[a-z0-9&]+$/i.test(cleanKw) && cleanKw.length <= 4) {
-    const regex = new RegExp('(?:^|[^a-z0-9])' + cleanKw + '(?:[^a-z0-9]|$)', 'i');
-    return regex.test(text);
+    let idx = lowerText.indexOf(cleanKw);
+    while (idx !== -1) {
+      const before = idx > 0 ? lowerText[idx - 1] : '';
+      const after = idx + cleanKw.length < lowerText.length ? lowerText[idx + cleanKw.length] : '';
+      if (!isAlphaNum(before) && !isAlphaNum(after)) {
+        return true;
+      }
+      idx = lowerText.indexOf(cleanKw, idx + 1);
+    }
+    return false;
   }
-  return text.toLowerCase().includes(cleanKw);
+  return lowerText.includes(cleanKw);
 }
 
 // 1. Hard-Gated Academic & Textbook Publishers (Strict distributor invoice required)
