@@ -320,6 +320,54 @@ async function fetchUPCItemDb(barcode) {
 // to the search-snippet prices.
 // ─────────────────────────────────────────────────────────────────────────────
 
+const ALLOWED_AMAZON_HOSTS = new Set(['www.amazon.ca', 'www.amazon.com']);
+
+function isPrivateOrLocalHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:')
+  ) {
+    return true;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+  return false;
+}
+
+function validateAllowedHttpsUrl(rawUrl, allowedHosts) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
+  const hostname = parsed.hostname.toLowerCase();
+  if (!allowedHosts.has(hostname) || isPrivateOrLocalHost(hostname)) return null;
+  return parsed.toString();
+}
+
 /**
  * Scrape the Amazon product detail page for the real offer list.
  *
@@ -334,9 +382,16 @@ async function fetchUPCItemDb(barcode) {
  * }>}  Always resolves; never throws. Returns null values when a field is not present.
  */
 export async function fetchAmazonOfferList(asin, marketplace = 'CA') {
-  if (!asin || typeof asin !== 'string' || asin.length < 5) return null;
-  const domain = marketplace === 'US' ? 'amazon.com' : 'amazon.ca';
-  const url = `https://www.${domain}/dp/${encodeURIComponent(asin)}?th=1&psc=1`;
+  if (!asin || typeof asin !== 'string') return null;
+  const cleanAsin = asin.trim().toUpperCase();
+  if (!/^[A-Z0-9]{5,14}$/.test(cleanAsin)) return null;
+
+  const host = marketplace === 'US' ? 'www.amazon.com' : 'www.amazon.ca';
+  const url = validateAllowedHttpsUrl(
+    `https://${host}/dp/${encodeURIComponent(cleanAsin)}?th=1&psc=1`,
+    ALLOWED_AMAZON_HOSTS
+  );
+  if (!url) return null;
 
   try {
     const res = await axios.get(url, {
@@ -345,7 +400,8 @@ export async function fetchAmazonOfferList(asin, marketplace = 'CA') {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': marketplace === 'US' ? 'en-US,en;q=0.9' : 'en-CA,en-US;q=0.9,en;q=0.8'
       },
-      timeout: 4500
+      timeout: 4500,
+      maxRedirects: 0
     });
 
     const html = typeof res.data === 'string' ? res.data : '';
